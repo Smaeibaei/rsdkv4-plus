@@ -1,0 +1,63 @@
+name: Build RSDKv4 Plus (old PC, x86, OpenGL)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - RSDKv4/**
+      - platforms/**
+      - CMakeLists.txt
+      - .github/workflows/build-oldpc.yml
+
+env:
+  # HW render ON: the Plus README says the menus are unplayable with it OFF.
+  # Steam/Discord/cURL/update checker OFF: nothing extra to load at boot on an old machine.
+  # RETRO_REVISION=2: mobile / Sega Forever data (what Sonic 1 Forever and Sonic 2 Absolute use).
+  # Data from different revisions does not work together; Origins data would need 3.
+  # RETRO_ACCEPT_OLD_SYNTAX: lets older mod scripts compile.
+  OLDPC_FLAGS: >-
+    -DRETRO_REVISION=2
+    -DRETRO_ACCEPT_OLD_SYNTAX=ON
+    -DRETRO_DISABLE_PLUS=OFF
+    -DCMAKE_BUILD_TYPE=Release
+    -DRETRO_SDL_VERSION=2
+    -DRETRO_USE_HW_RENDER=ON
+    -DRETRO_USE_STEAM=OFF
+    -DRETRO_USE_DISCORD=OFF
+    -DRETRO_USE_CURL=OFF
+    -DRETRO_UPDATE_CHECKER=OFF
+    -DRETRO_NETWORKING=OFF
+    -DRETRO_OUTPUT_NAME=RSDKv4Plus-oldpc
+  # Static runtime + 32-bit, so the exe has no VC++ redistributable / DLL dependencies
+  WIN32_FLAGS: >-
+    -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake
+    -DVCPKG_TARGET_TRIPLET=x86-windows-static
+    -DCMAKE_PREFIX_PATH=C:/vcpkg/installed/x86-windows-static/
+    -A Win32
+
+jobs:
+  oldpc-x86:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install dependencies
+        run: vcpkg install glew sdl2 libogg libtheora libvorbis --triplet=x86-windows-static
+      - name: Build
+        run: |
+          cmake -B build ${{env.OLDPC_FLAGS}} ${{env.WIN32_FLAGS}}
+          cmake --build build --parallel --config Release
+      - name: Move artifacts
+        run: |
+          mkdir artifacts
+          mv ./build/Release/*.exe ./artifacts
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rsdkv4plus-oldpc-x86
+          path: artifacts
+          
