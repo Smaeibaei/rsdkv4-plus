@@ -1,5 +1,8 @@
 name: Build RSDKv4 Plus (old PC, x86, OpenGL)
 
+# Same setup as the working RSDKv4 fork: windows-2022 runner (older MSVC than
+# windows-latest) + static runtime, so the exe runs on Windows 7 without VxKex.
+
 on:
   workflow_dispatch:
   push:
@@ -11,53 +14,60 @@ on:
       - CMakeLists.txt
       - .github/workflows/build-oldpc.yml
 
-env:
-  # HW render ON: the Plus README says the menus are unplayable with it OFF.
-  # Steam/Discord/cURL/update checker OFF: nothing extra to load at boot on an old machine.
-  # RETRO_REVISION=2: mobile / Sega Forever data (what Sonic 1 Forever and Sonic 2 Absolute use).
-  # Data from different revisions does not work together; Origins data would need 3.
-  # RETRO_ACCEPT_OLD_SYNTAX: lets older mod scripts compile.
-  OLDPC_FLAGS: >-
-    -DRETRO_REVISION=2
-    -DRETRO_ACCEPT_OLD_SYNTAX=ON
-    -DRETRO_DISABLE_PLUS=OFF
-    -DCMAKE_BUILD_TYPE=Release
-    -DRETRO_SDL_VERSION=2
-    -DRETRO_USE_HW_RENDER=ON
-    -DRETRO_USE_STEAM=OFF
-    -DRETRO_USE_DISCORD=OFF
-    -DRETRO_USE_CURL=OFF
-    -DRETRO_UPDATE_CHECKER=OFF
-    -DRETRO_NETWORKING=OFF
-    -DRETRO_OUTPUT_NAME=RSDKv4Plus-oldpc
-  # Static runtime + 32-bit, so the exe has no VC++ redistributable / DLL dependencies
-  WIN32_FLAGS: >-
-    -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake
-    -DVCPKG_TARGET_TRIPLET=x86-windows-static
-    -DCMAKE_PREFIX_PATH=C:/vcpkg/installed/x86-windows-static/
-    -A Win32
-
 jobs:
-  oldpc-x86:
-    runs-on: windows-latest
+  build:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: x86,           config: Release,        extra: "" }
+          - { name: x86-debuginfo, config: RelWithDebInfo, extra: "-DCMAKE_EXE_LINKER_FLAGS=/MAP" }
+
     steps:
-      - name: Checkout
+      - name: Checkout (with submodules)
         uses: actions/checkout@v4
         with:
           submodules: recursive
+
       - name: Install dependencies
-        run: vcpkg install glew sdl2 libogg libtheora libvorbis --triplet=x86-windows-static
+        run: >
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install
+          glew sdl2 libogg libtheora libvorbis
+          --triplet=x86-windows-static
+
+      - name: Configure
+        # RETRO_REVISION=2: mobile / Sega Forever data (Sonic 1 Forever, Sonic 2 Absolute).
+        # HW render ON: the menus are unplayable without it.
+        run: >
+          cmake -B build -A Win32
+          -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          -DVCPKG_TARGET_TRIPLET=x86-windows-static
+          -DCMAKE_PREFIX_PATH="$env:VCPKG_INSTALLATION_ROOT/installed/x86-windows-static/"
+          -DCMAKE_POLICY_DEFAULT_CMP0091=NEW
+          -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          -DRETRO_REVISION=2
+          -DRETRO_ACCEPT_OLD_SYNTAX=ON
+          -DRETRO_DISABLE_PLUS=OFF
+          -DRETRO_SDL_VERSION=2
+          -DRETRO_USE_HW_RENDER=ON
+          -DRETRO_USE_STEAM=OFF
+          -DRETRO_USE_DISCORD=OFF
+          -DRETRO_USE_CURL=OFF
+          -DRETRO_UPDATE_CHECKER=OFF
+          -DRETRO_NETWORKING=OFF
+          -DRETRO_OUTPUT_NAME=RSDKv4Plus-oldpc
+          ${{ matrix.extra }}
+
       - name: Build
-        run: |
-          cmake -B build ${{env.OLDPC_FLAGS}} ${{env.WIN32_FLAGS}}
-          cmake --build build --parallel --config Release
-      - name: Move artifacts
-        run: |
-          mkdir artifacts
-          mv ./build/Release/*.exe ./artifacts
-      - name: Upload artifacts
+        run: cmake --build build --parallel --config ${{ matrix.config }}
+
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: rsdkv4plus-oldpc-x86
-          path: artifacts
-          
+          name: RSDKv4Plus-${{ matrix.name }}
+          path: |
+            build/${{ matrix.config }}/RSDKv4Plus-oldpc.exe
+            build/${{ matrix.config }}/RSDKv4Plus-oldpc.pdb
+            build/**/RSDKv4Plus-oldpc.map
+          if-no-files-found: error
