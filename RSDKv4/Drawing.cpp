@@ -36,6 +36,8 @@ byte graphicData[GFXDATA_SIZE];
 DisplaySettings displaySettings;
 bool convertTo32Bit     = false;
 bool mixFiltersOnJekyll = false;
+// false when the GL driver has no usable framebuffer objects (disables the hi-res path)
+bool framebufferSupported = true;
 
 #if RETRO_USING_OPENGL
 GLint defaultFramebuffer = -1;
@@ -228,7 +230,24 @@ int InitRenderDevice()
         PrintLog((const char *)glewGetErrorString(err));
         return false;
     }
+    // Old GL 2.x drivers (e.g. GeForce 6/7) only provide framebuffers through GL_EXT_framebuffer_object,
+    // which leaves the core glBindFramebuffer & co. as NULL pointers (calling them crashes at address 0).
+    if (!glBindFramebuffer && GLEW_EXT_framebuffer_object) {
+        glGenFramebuffers      = (PFNGLGENFRAMEBUFFERSPROC)glGenFramebuffersEXT;
+        glDeleteFramebuffers   = (PFNGLDELETEFRAMEBUFFERSPROC)glDeleteFramebuffersEXT;
+        glBindFramebuffer      = (PFNGLBINDFRAMEBUFFERPROC)glBindFramebufferEXT;
+        glFramebufferTexture2D = (PFNGLFRAMEBUFFERTEXTURE2DPROC)glFramebufferTexture2DEXT;
+    }
+    framebufferSupported = glGenFramebuffers && glDeleteFramebuffers && glBindFramebuffer && glFramebufferTexture2D;
+    PrintLog("Framebuffer objects supported: %s", framebufferSupported ? "yes" : "no");
 #endif
+
+    {
+        const char *glVer  = (const char *)glGetString(GL_VERSION);
+        const char *glRend = (const char *)glGetString(GL_RENDERER);
+        PrintLog("OpenGL version: %s", glVer ? glVer : "unknown");
+        PrintLog("OpenGL renderer: %s", glRend ? glRend : "unknown");
+    }
 
     displaySettings.unknown2 = 0;
 
@@ -894,7 +913,7 @@ void SetScreenDimensions(int width, int height)
     glViewport(0, 0, displaySettings.width, displaySettings.height);
 #endif
 
-    Engine.useHighResAssets = displaySettings.height > (SCREEN_YSIZE * 2);
+    Engine.useHighResAssets = framebufferSupported && displaySettings.height > (SCREEN_YSIZE * 2);
     int displayWidth        = aspect * SCREEN_YSIZE;
     // if (val > displaySettings.maxWidth)
     //    val = displaySettings.maxWidth;
@@ -1050,8 +1069,7 @@ void SetupViewport()
     SetScreenSize(displayWidth, (displayWidth + 9) & -0x10);
 #endif
 
-    Engine.useHighResAssets = displaySettings.height > (SCREEN_YSIZE * 2);
-
+	Engine.useHighResAssets = framebufferSupported && displaySettings.height > (SCREEN_YSIZE * 2);
 #if RETRO_USING_OPENGL
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
@@ -1183,7 +1201,8 @@ void SetupViewport()
             glDeleteFramebuffers(1, &framebufferHiRes);
         if (renderbufferHiRes != -1)
             glDeleteTextures(1, &renderbufferHiRes);
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        if (framebufferSupported)
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
         framebufferHiRes  = -1;
         renderbufferHiRes = -1;
