@@ -409,7 +409,7 @@ public:
 #endif
     bool usingDataFile = false;
     bool usingBytecode = false;
-#if RETRO_REV03 && !RETRO_USE_ORIGINAL_CODE
+#if !RETRO_USE_ORIGINAL_CODE
     bool usingOrigins = false;
 #endif
 
