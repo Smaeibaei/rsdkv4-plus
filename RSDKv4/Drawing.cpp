@@ -80,13 +80,15 @@ int InitRenderDevice()
     flags |= SDL_WINDOW_OPENGL;
 
 #if RETRO_PLATFORM != RETRO_OSX // dude idk either you just gotta trust that this works
-#if RETRO_PLATFORM != RETRO_ANDROID
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-#else
+#if RETRO_PLATFORM == RETRO_ANDROID
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#elif RETRO_PLATFORM != RETRO_WIN
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
 #endif
+#if RETRO_PLATFORM != RETRO_WIN
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 1);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#endif
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 16);
 #endif
@@ -209,6 +211,10 @@ int InitRenderDevice()
 
     // Init GL
     Engine.glContext = SDL_GL_CreateContext(Engine.window);
+	if (!Engine.glContext) {
+        PrintLog("ERROR: failed to create OpenGL context: %s", SDL_GetError());
+        return 0;
+	}
 
     SDL_GL_SetSwapInterval(Engine.vsync ? 1 : 0);
 
